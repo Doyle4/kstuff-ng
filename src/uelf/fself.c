@@ -376,13 +376,13 @@ int try_handle_fself_mailbox(uint64_t* regs, uint64_t lr)
             uint64_t request[8];
             if(copy_from_kernel(request, regs[RDX], sizeof(request)))
                 RETURN_FSELF_MAILBOX(0);
-            if(request[6] > UINT32_MAX ||
-               (request[6] &&
-                (!uelf_dmem_range_valid(request[1], request[6]) ||
-                 !uelf_dmem_range_valid(request[2], request[6]))))
+            uint32_t size = (uint32_t)request[6];
+            if(size &&
+               (!uelf_dmem_range_valid(request[1], size) ||
+                !uelf_dmem_range_valid(request[2], size)))
                 RETURN_FSELF_MAILBOX(0);
-            if(request[6])
-                memmove(DMEM+request[1], DMEM+request[2], (uint32_t)request[6]);
+            if(size)
+                memmove(DMEM+request[1], DMEM+request[2], size);
             regs[RSP] += sizeof(uint64_t);
             regs[RIP] = lr;
             regs[RAX] = 0;
@@ -412,17 +412,18 @@ int try_handle_fself_mailbox(uint64_t* regs, uint64_t lr)
             uint64_t request[8];
             if(copy_from_kernel(request, regs[RDX], sizeof(request)))
                 RETURN_FSELF_MAILBOX(0);
-            if(request[5] > UINT32_MAX ||
-               (request[5] &&
-                (!uelf_dmem_range_valid(request[1], request[5] * sizeof(uint64_t)) ||
-                 !uelf_dmem_range_valid(request[2], request[5] * sizeof(uint64_t)))))
+            uint32_t count = (uint32_t)request[5];
+            uint64_t list_size = (uint64_t)count * sizeof(uint64_t);
+            if(count &&
+               (!uelf_dmem_range_valid(request[1], list_size) ||
+                !uelf_dmem_range_valid(request[2], list_size)))
                 RETURN_FSELF_MAILBOX(0);
-            if(request[5])
+            if(count)
             {
                 uint64_t* src = (uint64_t*)(DMEM + request[1]);
                 uint64_t* dst = (uint64_t*)(DMEM + request[2]);
                 if(copy_decrypted_self_blocks(DMEM, src, dst, request[1], request[2],
-                                              (uint32_t)request[5]))
+                                              count))
                     RETURN_FSELF_MAILBOX(0);
             }
             regs[RSP] += sizeof(uint64_t);
