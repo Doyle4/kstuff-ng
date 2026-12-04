@@ -66,7 +66,6 @@ sha256_ctx_init(ISAL_SHA256_HASH_CTX *ctx)
         sha256_hash_init(ctx->job.result_digest);
         ctx->total_length = 0;
         ctx->partial_block_buffer_length = 0;
-        ctx->error = ISAL_HASH_CTX_ERROR_NONE;
         ctx->status = ISAL_HASH_CTX_STS_PROCESSING;
 }
 
@@ -255,6 +254,7 @@ isal_sha256_ctx_submit_single(ISAL_SHA256_HASH_CTX *ctx, const void *buffer, con
                 return ISAL_CRYPTO_ERR_ALREADY_COMPLETED;
         }
 
+        ctx->error = ISAL_HASH_CTX_ERROR_NONE;
         if (flags == ISAL_HASH_FIRST) {
                 sha256_ctx_init(ctx);
                 sha256_ctx_update(ctx, buffer, len);
