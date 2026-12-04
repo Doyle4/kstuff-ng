@@ -12,6 +12,10 @@
 #include <unistd.h>
 #include "utils.h"
 
+#ifndef FPKG_MSGBUF_PRE_WORKER_READS
+#define FPKG_MSGBUF_PRE_WORKER_READS 0
+#endif
+
 extern uint64_t sceKernelReadTsc(void);
 extern const uint8_t fpkg_msgbuf_blob_common_start[];
 extern const uint8_t fpkg_msgbuf_blob_common_end[];
@@ -217,8 +221,9 @@ static int msgbuf_install(void *context,
             klog_printf("kstuff-ng: fpkg: [!] GET_BACKTRACE table write failed; reboot before retry\n");
             goto out;
         }
-        /* Issue both lane requests before the first worker call.
-         * Neither parsed result gates the install. */
+#if FPKG_MSGBUF_PRE_WORKER_READS
+        /* Optional diagnostic reads on both lanes after table publication.
+         * Their results do not gate the worker call. */
         klog_printf("kstuff-ng: fpkg: Pre-worker READ_MEMORY: probing lane0 and lane1\n");
         const int lane0_read =
             a53_transport_msgbuf_core0_cache_sync_quiet(profile->firmware);
@@ -226,6 +231,7 @@ static int msgbuf_install(void *context,
             a53_transport_msgbuf_core1_cache_sync_quiet(profile->firmware);
         klog_printf("kstuff-ng: fpkg: Pre-worker READ_MEMORY (ignored): lane0=%d lane1=%d\n",
                lane0_read, lane1_read);
+#endif
         struct fpkg_bootstrap_worker_result reply;
         enum a53_core_lane executed_lane = A53_CORE_LANE1;
         const int invoked = a53_transport_msgbuf_invoke_backtrace(
