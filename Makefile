@@ -15,11 +15,15 @@ FPKG_RESUME_TIMEOUT_US ?= 60000000
 KSTUFF_OBS ?= 0
 CPPFLAGS += -Iinclude -Isrc/core -Isrc/gdb_stub -Isrc/uelf -Isrc/ldr -Isrc/fpkg -DPS5KEK -DKSTUFF_OBS=$(KSTUFF_OBS) -DFPKG_ENABLE_FW_14_PLUS=$(FPKG_FW_14_PLUS) -DFPKG_RESUME_TIMEOUT_US=$(FPKG_RESUME_TIMEOUT_US)
 
-ifneq ($(filter $(KSTUFF_OBS),0 1),$(KSTUFF_OBS))
+ifneq ($(KSTUFF_OBS),0)
+ifneq ($(KSTUFF_OBS),1)
 $(error KSTUFF_OBS must be 0 or 1)
 endif
-ifneq ($(filter $(FPKG_FW_14_PLUS),0 1),$(FPKG_FW_14_PLUS))
+endif
+ifneq ($(FPKG_FW_14_PLUS),0)
+ifneq ($(FPKG_FW_14_PLUS),1)
 $(error FPKG_FW_14_PLUS must be 0 or 1)
+endif
 endif
 
 BUILD_CONFIG := .build-config
