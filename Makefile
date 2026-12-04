@@ -125,7 +125,7 @@ $(FPKG_WRITE_OBJ): src/fpkg/fpkg_write_embed.S $(FPKG_WRITE_IMAGES) $(BUILD_CONF
 	$(CC) $(CPPFLAGS) -DFPKG_BUILD_OUT=$(FPKG_BUILD) -c $< -o $@
 
 # ---------------------------------------------------------------------------
-# External modules (auto-download if missing)
+# Pinned crypto submodules
 # ---------------------------------------------------------------------------
 MODULE   := module
 BEARSSL  := $(MODULE)/BearSSL
@@ -134,44 +134,16 @@ BSD_HDRS := $(PS5_PAYLOAD_SDK)/target/include
 
 GIT        ?= git
 
-# Upstream URLs used when git submodule is not registered
-BEARSSL_URL ?= https://www.bearssl.org/git/BearSSL
-ISAL_URL    ?= https://github.com/intel/isa-l_crypto.git
-
 BEARSSL_SENTINEL := $(BEARSSL)/src/ssl/ssl_engine.c
 ISAL_SENTINEL    := $(ISA_L)/include/isa-l_crypto/aes_xts.h
 
 .PHONY: modules
 modules:
-	@mkdir -p $(MODULE)
-	@rc=0; \
-	if [ ! -f "$(BEARSSL_SENTINEL)" ]; then \
-	  echo "  module: $(BEARSSL) not populated, trying submodule..."; \
-	  if ! $(GIT) submodule update --init --recursive --force --depth 1 "$(BEARSSL)" 2>/dev/null; then \
-	    echo "  module: submodule failed / not registered, cloning $(BEARSSL_URL)..."; \
-	    rm -rf "$(BEARSSL)"; \
-	    $(GIT) clone --depth 1 "$(BEARSSL_URL)" "$(BEARSSL)" || rc=1; \
-	  fi; \
-	  if [ ! -f "$(BEARSSL_SENTINEL)" ]; then \
-	    echo "  module: ERROR -- $(BEARSSL) still not populated."; \
-	    echo "  module:   check network access or set BEARSSL_URL="; \
-	    rc=1; \
-	  fi; \
+	@set -e; \
+	if [ ! -f "$(BEARSSL_SENTINEL)" ] || [ ! -f "$(ISAL_SENTINEL)" ]; then \
+	  $(GIT) submodule update --init --recursive "$(BEARSSL)" "$(ISA_L)"; \
 	fi; \
-	if [ ! -f "$(ISAL_SENTINEL)" ]; then \
-	  echo "  module: $(ISA_L) not populated, trying submodule..."; \
-	  if ! $(GIT) submodule update --init --recursive --force --depth 1 "$(ISA_L)" 2>/dev/null; then \
-	    echo "  module: submodule failed / not registered, cloning $(ISAL_URL)..."; \
-	    rm -rf "$(ISA_L)"; \
-	    $(GIT) clone --depth 1 "$(ISAL_URL)" "$(ISA_L)" || rc=1; \
-	  fi; \
-	  if [ ! -f "$(ISAL_SENTINEL)" ]; then \
-	    echo "  module: ERROR -- $(ISA_L) still not populated."; \
-	    echo "  module:   check network access or set ISAL_URL="; \
-	    rc=1; \
-	  fi; \
-	fi; \
-	exit $$rc
+	test -f "$(BEARSSL_SENTINEL)" && test -f "$(ISAL_SENTINEL)"
 
 BEARSSL_LIB := $(BEARSSL)/build/libbearssl.a
 BEARSSL_CC  := $(HOSTCC) -nostdlib -nostdinc -isystem $(BSD_HDRS) -O3 -march=znver2 -g \
@@ -209,6 +181,13 @@ ISAL_OBJS := $(ISAL_OBJDIR)/isa_l_crypto_ps5_minimal.o \
              $(ISAL_OBJDIR)/XTS_AES_128_dec_expanded_key_avx.o \
              $(ISAL_OBJDIR)/isa_l_crypto_ps5_sha256_zen2.o \
              $(ISAL_OBJDIR)/sha256_ni_x1.o
+
+# These prerequisites may not exist when make first reads a fresh checkout.
+$(ISA_L)/aes/keyexp_128.asm $(ISA_L)/aes/cbc_dec_128_x8_avx.asm \
+$(ISA_L)/aes/XTS_AES_128_enc_expanded_key_avx.asm \
+$(ISA_L)/aes/XTS_AES_128_dec_expanded_key_avx.asm \
+$(ISA_L)/sha256_mb/sha256_ni_x1.asm: | modules
+	@test -f "$@" || { echo "Missing submodule source: $@" >&2; exit 1; }
 
 $(ISAL_OBJDIR):
 	mkdir -p $@
