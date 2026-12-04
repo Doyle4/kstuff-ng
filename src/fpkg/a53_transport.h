@@ -30,8 +30,6 @@ int a53_transport_msgbuf_far_write(uint32_t firmware, uint64_t target,
                                    uint32_t read_size);
 int a53_transport_msgbuf_read_window(uint32_t firmware, uint64_t address,
                                      void *out, uint32_t size);
-int a53_transport_msgbuf_core0_cache_sync_quiet(uint32_t firmware);
-int a53_transport_msgbuf_core1_cache_sync_quiet(uint32_t firmware);
 int a53_transport_msgbuf_publish_data(uint32_t firmware, uint64_t data_pa,
                                       const void *source, uint32_t size);
 /* 0: worker confirmed; 1: both lanes returned stock GET_BACKTRACE;
