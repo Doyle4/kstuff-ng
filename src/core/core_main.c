@@ -1668,16 +1668,20 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
 
     uint64_t percpu_ist4[NCPUS];
     for(int cpu = 0; cpu < NCPUS; cpu++)
-        copyout(&percpu_ist4[cpu], TSS(cpu)+28+4*8, 8);
+        if(copyout(&percpu_ist4[cpu], TSS(cpu)+28+4*8, 8) != 8)
+            die();
     uint64_t int1_handler;
-    copyout(&int1_handler, IDT+16*1, 2);
-    copyout((char*)&int1_handler + 2, IDT+16*1+6, 6);
+    if(copyout(&int1_handler, IDT+16*1, 2) != 2 ||
+       copyout((char*)&int1_handler + 2, IDT+16*1+6, 6) != 6)
+        die();
     uint64_t int3_handler;
-    copyout(&int3_handler, IDT+16*3, 2);
-    copyout((char*)&int3_handler + 2, IDT+16*3+6, 6);
+    if(copyout(&int3_handler, IDT+16*3, 2) != 2 ||
+       copyout((char*)&int3_handler + 2, IDT+16*3+6, 6) != 6)
+        die();
     uint64_t int13_handler;
-    copyout(&int13_handler, IDT+16*13, 2);
-    copyout((char*)&int13_handler + 2, IDT+16*13+6, 6);
+    if(copyout(&int13_handler, IDT+16*13, 2) != 2 ||
+       copyout((char*)&int13_handler + 2, IDT+16*13+6, 6) != 6)
+        die();
     dbg_enter();
     gdb_remote_syscall("write", 3, 0, (uintptr_t)1, (uintptr_t)"allocating kernel memory... ", (uintptr_t)28);
 
@@ -1742,7 +1746,8 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
     }
     uint64_t shadow_slot = (uint64_t)
         &((struct shared_area_layout*)shared_area_kernel)->fpkg_resume_shadow_kernel;
-    copyin(shadow_slot, &shadow_kernel, sizeof(shadow_kernel));
+    if(copyin(shadow_slot, &shadow_kernel, sizeof(shadow_kernel)) != sizeof(shadow_kernel))
+        die();
     uint64_t kernel_dmap = get_dmap_base();
     uint64_t kernel_cr3 = r0gdb_read_cr3();
     uint64_t uelf_virt_base = (find_empty_pml4_index(0) << 39) | (-1ull << 48);
