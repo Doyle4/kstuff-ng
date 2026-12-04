@@ -88,6 +88,12 @@ static void copyin_chunks_or_die(uint64_t dst, const void* src,
     }
 }
 
+static void copyin_page_or_die(uint64_t dst, const uint64_t page[512])
+{
+    if(copyin(dst, page, 4096) != 4096)
+        die();
+}
+
 #define kmalloc my_kmalloc
 
 static uint64_t mem_blocks[8];
@@ -332,7 +338,8 @@ static uint64_t virt2phys_or_die(uintptr_t addr, uint64_t* phys_limit, uint64_t 
     return phys;
 }
 
-static void build_uelf_pml1(uint64_t pml1_virt, uint64_t user_start, uint64_t user_end, uint64_t dmap, uint64_t cr3)
+static void build_uelf_pml1(uint64_t pml1[512], uint64_t user_start,
+                            uint64_t user_end, uint64_t dmap, uint64_t cr3)
 {
     uint64_t phys = 0;
     uint64_t phys_end = 0;
@@ -341,7 +348,7 @@ static void build_uelf_pml1(uint64_t pml1_virt, uint64_t user_start, uint64_t us
     {
         if(phys >= phys_end)
             phys = virt2phys_or_die(vaddr, &phys_end, dmap, cr3);
-        copyin(pml1_virt+8*i, &(uint64_t[1]){phys | 7}, 8);
+        pml1[i] = phys | 7;
         phys += 4096;
     }
 }
@@ -433,7 +440,7 @@ enum { UELF_SHARED_AREA_OFFSET = 0x1f0000 };
  * pages, so translating only its first byte and adding offsets can corrupt an
  * unrelated page. Map every backing page explicitly into each uelf CR3.
  */
-static void build_uelf_shared_area_mapping(uint64_t pml1_virt,
+static void build_uelf_shared_area_mapping(uint64_t pml1[512],
                                            uint64_t kernel_address,
                                            uint64_t user_address,
                                            uint64_t uelf_virt_base,
@@ -452,8 +459,7 @@ static void build_uelf_shared_area_mapping(uint64_t pml1_virt,
     {
         uint64_t phys = virt2phys_or_die(kernel_address + offset, 0,
                                         dmap, cr3);
-        copyin(pml1_virt + 8 * (pte + offset / 4096),
-               &(uint64_t[1]){phys | 7}, 8);
+        pml1[pte + offset / 4096] = phys | 7;
     }
 }
 
@@ -472,33 +478,48 @@ void build_uelf_cr3(uint64_t uelf_cr3, void* uelf_base[2],
     };
     const uint64_t user_page = X86_PG_V | X86_PG_RW | X86_PG_U;
     const uint64_t user_large_page = user_page | X86_PG_PS;
-    static char zeros[4096];
     uint64_t user_start = (uint64_t)uelf_base[0];
     uint64_t user_end = (uint64_t)uelf_base[1];
     if((uelf_virt_base & 0x1fffff)
     || (dmap_virt_base & ((1ull << 39) - 1))
     || user_end - user_start > UELF_SHARED_AREA_OFFSET)
         die();
+    uint64_t page[512] = {0};
     uint64_t pml4_virt = uelf_cr3;
-    copyin(pml4_virt, zeros, 4096);
-    kmemcpy((void*)(pml4_virt+2048), (void*)(dmap+cr3+2048), 2048);
+    /* Read the current kernel mappings on every build. The kernel CR3 and
+     * shared-area backing pages must not be cached across invocations. */
+    if(copyout(page + 256, dmap + cr3 + 2048, 2048) != 2048)
+        die();
     uint64_t pml3_virt = uelf_cr3 + 4096;
     uint64_t pml3_dmap = uelf_cr3 + 16384; //user-accessible direct mapping of physical memory
-    copyin(pml4_virt + 8 * ((uelf_virt_base >> 39) & 511), &(uint64_t[1]){virt2phys_or_die(pml3_virt, 0, dmap, cr3) | user_page}, 8);
-    copyin(pml4_virt + 8 * ((dmap_virt_base >> 39) & 511), &(uint64_t[1]){virt2phys_or_die(pml3_dmap, 0, dmap, cr3) | user_page}, 8);
-    copyin(pml3_virt, zeros, 4096);
+    page[(uelf_virt_base >> 39) & 511] =
+        virt2phys_or_die(pml3_virt, 0, dmap, cr3) | user_page;
+    page[(dmap_virt_base >> 39) & 511] =
+        virt2phys_or_die(pml3_dmap, 0, dmap, cr3) | user_page;
+    copyin_page_or_die(pml4_virt, page);
+
+    memset(page, 0, sizeof(page));
     uint64_t pml2_virt = uelf_cr3 + 8192;
-    copyin(pml3_virt + 8 * ((uelf_virt_base >> 30) & 511), &(uint64_t[1]){virt2phys_or_die(pml2_virt, 0, dmap, cr3) | user_page}, 8);
-    copyin(pml2_virt, zeros, 4096);
+    page[(uelf_virt_base >> 30) & 511] =
+        virt2phys_or_die(pml2_virt, 0, dmap, cr3) | user_page;
+    copyin_page_or_die(pml3_virt, page);
+
+    memset(page, 0, sizeof(page));
     uint64_t pml1_virt = uelf_cr3 + 12288;
-    copyin(pml2_virt + 8 * ((uelf_virt_base >> 21) & 511), &(uint64_t[1]){virt2phys_or_die(pml1_virt, 0, dmap, cr3) | user_page}, 8);
-    copyin(pml1_virt, zeros, 4096);
-    build_uelf_pml1(pml1_virt, user_start, user_end, dmap, cr3);
-    build_uelf_shared_area_mapping(pml1_virt, shared_area_kernel,
+    page[(uelf_virt_base >> 21) & 511] =
+        virt2phys_or_die(pml1_virt, 0, dmap, cr3) | user_page;
+    copyin_page_or_die(pml2_virt, page);
+
+    memset(page, 0, sizeof(page));
+    build_uelf_pml1(page, user_start, user_end, dmap, cr3);
+    build_uelf_shared_area_mapping(page, shared_area_kernel,
                                    shared_area_user, uelf_virt_base,
                                    dmap, cr3);
+    copyin_page_or_die(pml1_virt, page);
+
     for(uint64_t i = 0; i < 512; i++)
-        copyin(pml3_dmap+8*i, &(uint64_t[1]){(i<<30) | user_large_page}, 8);
+        page[i] = (i << 30) | user_large_page;
+    copyin_page_or_die(pml3_dmap, page);
 }
 
 int find_proc(const char* name)
@@ -1660,8 +1681,8 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
     for(size_t i = 0; i < 256; i++)
         for(size_t j = 0; j < 256; j++)
             comparison_table_data[256*i+j] = 8*(1+(i>j)-(i<j));
-    //trying to copyin the whole 64k at once hangs here for some reason
-    copyin_chunks_or_die(comparison_table, comparison_table_data, 65536, 256);
+    /* Keep each write within the known working 4 KiB pipe transfer limit. */
+    copyin_chunks_or_die(comparison_table, comparison_table_data, 65536, 0x1000);
     munmap(comparison_table_data, 65536);
     uint64_t shared_area_kernel;
     if(comparison_table - comparison_table_base > SHARED_AREA_SIZE)
