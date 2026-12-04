@@ -177,9 +177,9 @@ static void init_pipe(void)
 ssize_t copyout(void* dst, uint64_t src, size_t count)
 {
     if(kwrite20(rpipe, 0x4000000040000000, 0x4000000000000000, 0))
-        *(void* volatile*)0;
+        __builtin_trap();
     if(kwrite20(rpipe+15, (src<<8)|0x40, src>>56, 0))
-        *(void* volatile*)0;
+        __builtin_trap();
     getpid(); //leaks td_retval offset
     volatile double x = 1; //makes sure PCB_FPUINITDONE is set
     x += 1;
@@ -189,9 +189,9 @@ ssize_t copyout(void* dst, uint64_t src, size_t count)
 ssize_t copyin(uint64_t dst, const void* src, size_t count)
 {
     if(kwrite20(rpipe, 0, 0x4000000000000000, 0))
-        *(void* volatile*)0;
+        __builtin_trap();
     if(kwrite20(rpipe+15, (dst<<8)|0x40, dst>>56, 0))
-        *(void* volatile*)0;
+        __builtin_trap();
     return write(the_pipe[1], src, count);
 }
 
