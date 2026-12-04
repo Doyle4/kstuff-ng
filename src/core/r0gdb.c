@@ -159,19 +159,37 @@ uint64_t proc;
 uint64_t ofiles;
 uint64_t rpipe;
 
-static void init_pipe(void)
+static int init_pipe(void)
 {
-    if(!inherited_pipe)
-        pipe(the_pipe);
+    if(!inherited_pipe && pipe(the_pipe))
+        return -1;
     proc = kread8(offsets.allproc);
     while(proc && (int)kread8(proc+0xbc) != getpid())
         proc = kread8(proc);
     if(!proc)
-        *(void* volatile*)0;
+        goto fail;
     if(inherited_pipe)
-        return;
-    ofiles = kread8(kread8(proc+0x48));
-    rpipe = kread8(kread8(ofiles+8+48*the_pipe[0]));
+        return 0;
+    uint64_t fd = kread8(proc+0x48);
+    if(!fd)
+        goto fail;
+    ofiles = kread8(fd);
+    if(!ofiles)
+        goto fail;
+    uint64_t pipe_file = kread8(ofiles+8+48*the_pipe[0]);
+    if(!pipe_file)
+        goto fail;
+    rpipe = kread8(pipe_file);
+    if(!rpipe)
+        goto fail;
+    return 0;
+fail:
+    if(!inherited_pipe)
+    {
+        close(the_pipe[0]);
+        close(the_pipe[1]);
+    }
+    return -1;
 }
 
 ssize_t copyout(void* dst, uint64_t src, size_t count)
@@ -1718,23 +1736,35 @@ uint64_t r0gdb_find_syscall_cfi_table_jmp_int3_addr(void)
 
 int set_offsets(void);
 
-static void r0gdb_init_with_offsets(void)
+static int r0gdb_init_with_offsets(void)
 {
-    init_pipe();
+    if(init_pipe())
+        return -1;
     if(!victim_pktopts)
     {
         uint64_t fd;
-        copyout(&fd, proc+0x48, 8);
+        if(copyout(&fd, proc+0x48, sizeof(fd)) != sizeof(fd) || !fd)
+            return -1;
         uint64_t ofiles;
-        copyout(&ofiles, fd, 8);
+        if(copyout(&ofiles, fd, sizeof(ofiles)) != sizeof(ofiles) || !ofiles)
+            return -1;
         uint64_t victim_file;
-        copyout(&victim_file, ofiles+8+victim_fd*48, 8);
+        if(copyout(&victim_file, ofiles+8+victim_fd*48,
+                   sizeof(victim_file)) != sizeof(victim_file) || !victim_file)
+            return -1;
         uint64_t victim_sock;
-        copyout(&victim_sock, victim_file, 8);
+        if(copyout(&victim_sock, victim_file,
+                   sizeof(victim_sock)) != sizeof(victim_sock) || !victim_sock)
+            return -1;
         uint64_t so_pcb;
-        copyout(&so_pcb, victim_sock+24, 8);
-        copyout(&victim_pktopts, so_pcb+288, 8);
+        if(copyout(&so_pcb, victim_sock+24, sizeof(so_pcb)) != sizeof(so_pcb)
+        || !so_pcb
+        || copyout(&victim_pktopts, so_pcb+288,
+                   sizeof(victim_pktopts)) != sizeof(victim_pktopts)
+        || !victim_pktopts)
+            return -1;
     }
+    return 0;
 }
 
 int r0gdb_init(void* ds, int a, int b, uintptr_t c, uintptr_t d)
@@ -1772,8 +1802,7 @@ int r0gdb_init(void* ds, int a, int b, uintptr_t c, uintptr_t d)
         kdata_base -= 0x1010000;
     if(!set_offsets())
     {
-        r0gdb_init_with_offsets();
-        return 0;
+        return r0gdb_init_with_offsets();
     }
     return -1;
 }
