@@ -23,9 +23,6 @@ struct fpkg_bootstrap_worker_result;
 int a53_transport_write_memory_on_core(enum a53_core_lane lane,
                                        uint64_t address, const void *source,
                                        uint32_t size);
-int a53_transport_write_memory_pair_on_core(
-    enum a53_core_lane lane, const uint64_t addresses[2],
-    const void *const sources[2], const uint32_t sizes[2]);
 int a53_transport_msgbuf_wait_quiet(void);
 /* -2 means preflight rejected the request before changing A53 state. */
 int a53_transport_msgbuf_far_write(uint32_t firmware, uint64_t target,

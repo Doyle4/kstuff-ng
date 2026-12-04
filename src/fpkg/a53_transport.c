@@ -1887,14 +1887,6 @@ int a53_transport_write_memory_on_core(enum a53_core_lane lane,
     return write_items_on_core(lane, &address, &source, &size, 1);
 }
 
-int a53_transport_write_memory_pair_on_core(
-    enum a53_core_lane lane, const uint64_t addresses[2],
-    const void *const sources[2], const uint32_t sizes[2]) {
-    if (!addresses || !sources || !sizes)
-        return -1;
-    return write_items_on_core(lane, addresses, sources, sizes, 2);
-}
-
 static int msgbuf_read_mdsr_fields(uint64_t address, uint64_t *offset,
                                   uint64_t *size, uint64_t *last,
                                   uint64_t *count) {
