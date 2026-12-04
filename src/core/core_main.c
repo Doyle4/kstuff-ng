@@ -27,19 +27,7 @@
 
 __attribute__((noreturn)) void die(int line)
 {
-    char buf[64] = "problem encountered on main.c line ";
-    char* p = buf;
-    while(*p)
-        p++;
-    int q = 1;
-    while(line / 10 > q)
-        q *= 10;
-    while(q)
-    {
-        *p++ = '0' + (line / q) % 10;
-        q /= 10;
-    }
-    notify(buf);
+    notify("problem encountered on core_main.c line %d", line);
     r0gdb_cleanup();
     asm volatile("ud2");
     __builtin_unreachable();
@@ -1665,7 +1653,7 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
             int64_t syscall_cfi_table_jmp_int3_offset = offsets.syscall_cfi_table_jmp_int3 - kdata_base;
             char log[128];
             snprintf(log, sizeof(log), "syscall_cfi_table_jmp_int3 offset missing.\nPlease contribute this offset: %s0x%llx", (offsets.syscall_cfi_table_jmp_int3 > kdata_base) ? "+" : "-", (syscall_cfi_table_jmp_int3_offset > 0) ? syscall_cfi_table_jmp_int3_offset : -syscall_cfi_table_jmp_int3_offset);
-            notify(log);
+            notify("%s", log);
         }
     }
 #endif
@@ -1982,7 +1970,7 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
     {
         if (patch_shellcore(shellcore_patches, n_shellcore_patches))
         {
-            notify(shellcore_patch_failure ? shellcore_patch_failure
+            notify("%s", shellcore_patch_failure ? shellcore_patch_failure
                                            : "failed to patch shellcore");
             if(fwver == 0x940 && get_kit_type() == KIT_RETAIL)
                 return 1;
@@ -1999,7 +1987,7 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
     char msg[128];
     snprintf(msg, sizeof(msg), "Welcome To Kstuff NG 1.03\nPlayStation 5 FW: %x.%02x (%s)\nBy EchoStretch, Drakmor, ArkSama and Fuuko",
              (unsigned int)(fwver >> 8), (unsigned int)(fwver & 0xFF), console_type);
-    notify(msg);
+    notify("%s", msg);
     return 0;
 #endif
     asm volatile("ud2");

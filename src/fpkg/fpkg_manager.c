@@ -805,7 +805,7 @@ static int fpkg_manager_publish_initial_state(void)
         g_patch_installed = 0;
         g_power_monitor.gate_closed = 1;
         g_power_monitor.patch_reuse = FPKG_PATCH_REUSE_NONE;
-        notify(installed
+        notify("%s", installed
              ? "FPKG patch installed, but readiness publication failed. FPKG is disabled."
              : disabled_message);
         pthread_mutex_unlock(&g_fpkg_mutex);
