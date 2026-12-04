@@ -13,7 +13,7 @@ CFLAGS += -MMD -MP
 FPKG_FW_14_PLUS ?= 0
 FPKG_RESUME_TIMEOUT_US ?= 60000000
 KSTUFF_OBS ?= 0
-CPPFLAGS += -Iinclude -Isrc/core -Isrc/gdb_stub -Isrc/uelf -Isrc/ldr -Isrc/fpkg -DPS5KEK -DKSTUFF_OBS=$(KSTUFF_OBS) -DFPKG_ENABLE_FW_14_PLUS=$(FPKG_FW_14_PLUS) -DFPKG_RESUME_TIMEOUT_US=$(FPKG_RESUME_TIMEOUT_US)
+CPPFLAGS += -Iinclude -Isrc/core -Isrc/uelf -Isrc/ldr -Isrc/fpkg -DKSTUFF_OBS=$(KSTUFF_OBS) -DFPKG_ENABLE_FW_14_PLUS=$(FPKG_FW_14_PLUS) -DFPKG_RESUME_TIMEOUT_US=$(FPKG_RESUME_TIMEOUT_US)
 
 ifneq ($(KSTUFF_OBS),0)
 ifneq ($(KSTUFF_OBS),1)
@@ -37,7 +37,7 @@ $(BUILD_CONFIG): FORCE
 		"$(KSTUFF_OBS)" "$(FPKG_FW_14_PLUS)" "$(FPKG_RESUME_TIMEOUT_US)" "$(CFLAGS)" "$(CPPFLAGS)" "$(UELF_OPT)" "$(UELF_ARCH)" > "$$tmp"; \
 	if ! cmp -s "$$tmp" "$@"; then mv -f "$$tmp" "$@"; fi
  
-SRC := $(shell find src -name '*.c' -not -path 'src/uelf/*' -not -name 'dbg_impl.c')
+SRC := $(shell find src -name '*.c' -not -path 'src/uelf/*')
 
 OBJS := $(SRC:.c=.o)
 OBJS += src/core/end_shim.o
@@ -81,9 +81,6 @@ kstuff.elf: $(OBJS) $(FREESTANDING) $(FPKG_EMBED_OBJ) $(FPKG_WRITE_OBJ) Makefile
 CORE_CFLAGS := $(CFLAGS) -O0 -fno-stack-protector -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables
 src/core/%.o: src/core/%.c $(BUILD_CONFIG)
 	$(CC) $(CPPFLAGS) $(CORE_CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-parentheses -Wno-format -Wno-string-plus-int -c -o $@ $<
-src/gdb_stub/%.o: src/gdb_stub/%.c $(BUILD_CONFIG)
-	$(CC) $(CPPFLAGS) $(CORE_CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-parentheses -Wno-format -Wno-string-plus-int -Wno-pointer-sign -c -o $@ $<
-
 src/structs.inc: src/structs-ps5.inc
 	cp $< $@
 

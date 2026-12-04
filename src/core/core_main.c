@@ -13,7 +13,6 @@
 #include "r0gdb.h"
 #include "offsets.h"
 #include "libkernel_getpid.h"
-#include "dbg.h"
 #include "structs.h"
 #include "shared_area.h"
 #include "../../include/utils.h"
@@ -1549,11 +1548,6 @@ static int patch_shellcore(const struct shellcore_patch* patches, size_t n_patch
     return 0;
 }
 
-#ifndef DEBUG
-#define dbg_enter()
-#define gdb_remote_syscall(...)
-#endif
-
 static inline uint64_t rdtsc(void)
 {
     uint32_t eax, edx;
@@ -1627,9 +1621,6 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
     if(copyout(&int13_handler, IDT+16*13, 2) != 2 ||
        copyout((char*)&int13_handler + 2, IDT+16*13+6, 6) != 6)
         die();
-    dbg_enter();
-    gdb_remote_syscall("write", 3, 0, (uintptr_t)1, (uintptr_t)"allocating kernel memory... ", (uintptr_t)28);
-
     uint64_t fwver = r0gdb_get_fw_version() >> 16;
 
 #ifdef USE_INT3_SYSCALL_HOOK
@@ -1661,7 +1652,6 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
     for(int i = 0; i < 0x300; i += 2)
         r0gdb_kmalloc(0x100);
     kmalloc_add_block(KMALLOC_CHUNK_SIZE);
-    gdb_remote_syscall("write", 3, 0, (uintptr_t)1, (uintptr_t)"done\n", (uintptr_t)5);
     uint64_t comparison_table_base = (uint64_t)kmalloc(131072);
     uint64_t comparison_table = ((comparison_table_base - 1) | 65535) + 1;
     uint8_t* comparison_table_data = mmap(0, 65536, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANON, -1, 0);
@@ -1767,19 +1757,6 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
     uint64_t uelf_cr3s[NCPUS];
     for(int cpu = 0; cpu < NCPUS; cpu++)
     {
-        char buf[] = "loading on cpu ..\n";
-        if(cpu >= 10)
-        {
-            buf[15] = '1';
-            buf[16] = (cpu - 10) + '0';
-            gdb_remote_syscall("write", 3, 0, (uintptr_t)1, (uintptr_t)buf, (uintptr_t)18);
-        }
-        else
-        {
-            buf[15] = cpu + '0';
-            buf[16] = '\n';
-            gdb_remote_syscall("write", 3, 0, (uintptr_t)1, (uintptr_t)buf, (uintptr_t)17);
-        }
         values[pcpu_idx] = PCPU(cpu, fwver);
         values[uelf_cr3_idx] = 0;
         values[uelf_entry_idx] = 0;
@@ -1806,7 +1783,6 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
         kelf_entries[cpu] = (uint64_t)entry;
     }
     r0gdb_wrmsr(0xc0000084, r0gdb_rdmsr(0xc0000084) | 0x100);
-    gdb_remote_syscall("write", 3, 0, (uintptr_t)1, (uintptr_t)"done loading\npatching idt... ", (uintptr_t)29);
 
     uint64_t iret = offsets.doreti_iret;
     kmemcpy((char*)(IDT+16*2), (char*)&iret, 2);
@@ -1837,7 +1813,6 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
     }
 
     //kmemzero((char*)(IDT+16*1), 16);
-    gdb_remote_syscall("write", 3, 0, (uintptr_t)1, (uintptr_t)"done\napplying kdata patches... ", (uintptr_t)31);
 
 #ifdef USE_INT3_SYSCALL_HOOK
     static const int syscalls_to_hook_for_ps4[] = {
@@ -1957,8 +1932,7 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
     copyin(offsets.crypt_singleton_array + 11*8 + 2*8 + 6, &(const uint16_t[1]){0xdeb7}, 2); //crypt xts
     copyin(offsets.crypt_singleton_array + 11*8 + 9*8 + 6, &(const uint16_t[1]){0xdeb7}, 2); //crypt hmac
 
-    gdb_remote_syscall("write", 3, 0, (uintptr_t)1, (uintptr_t)"done\npatching shellcore... ", (uintptr_t)27);
-    //restore the gdb_stub's SIGTRAP handler
+    // Restore the regular SIGTRAP handler after r0gdb tracing.
     struct sigaction sa;
     sigaction(SIGBUS, 0, &sa);
     sigaction(SIGTRAP, &sa, 0);
@@ -1977,9 +1951,6 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
         }
     }
 
-    gdb_remote_syscall("write", 3, 0, (uintptr_t)1, (uintptr_t)"done\n", (uintptr_t)5);
-#ifndef DEBUG
-
     const char *console_type = sceKernelIsDevKit() ? "Devkit" : 
                                sceKernelIsTestKit() ? "Testkit" : 
                                "Retail";
@@ -1988,8 +1959,5 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
     snprintf(msg, sizeof(msg), "Welcome To Kstuff NG 1.03\nPlayStation 5 FW: %x.%02x (%s)\nBy EchoStretch, Drakmor, ArkSama and Fuuko",
              (unsigned int)(fwver >> 8), (unsigned int)(fwver & 0xFF), console_type);
     notify("%s", msg);
-    return 0;
-#endif
-    asm volatile("ud2");
     return 0;
 }
