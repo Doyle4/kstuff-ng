@@ -163,9 +163,10 @@ $(BEARSSL_LIB): | modules
 	    o="$(BEARSSL)/build/obj/$${f#$(BEARSSL)/src/}"; o="$${o%.c}.o"; \
 	    mkdir -p "$$(dirname "$$o")"; \
 	    if [ ! -f "$$o" ] || [ "$$f" -nt "$$o" ]; then \
-	      $(BEARSSL_CC) -W -Wall -Os -fPIC -I"$(BEARSSL)/src" -I"$(BEARSSL)/inc" -c -o "$$o" "$$f" || { \
-	        printf "bearssl: failed to compile %s\n" "$$f"; exit 1; \
+	      $(BEARSSL_CC) -W -Wall -Os -fPIC -I"$(BEARSSL)/src" -I"$(BEARSSL)/inc" -c -o "$$o.tmp" "$$f" || { \
+	        rm -f "$$o.tmp"; printf "bearssl: failed to compile %s\n" "$$f" >&2; exit 1; \
 	      }; \
+	      mv -f "$$o.tmp" "$$o"; \
 	    fi; \
 	  done' sh {} +
 	@echo "  bearssl: $$(find "$(BEARSSL)/build/obj" -name '*.o' | wc -l) objects total"
