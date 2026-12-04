@@ -5,6 +5,7 @@
 #include "fpkg_patch.h"
 #include "fpkg_msgbuf_backend.h"
 #include "fpkg_write_backend.h"
+#include "fpkg_bootstrap_common.h"
 #include "libkernel_getpid.h"
 
 #include <errno.h>
@@ -670,6 +671,7 @@ static int run_install_locked(void)
 {
     int result;
 
+    fpkg_bootstrap_reset_success();
     fpkg_critical_notifications_reset();
     /* A53 transport changes the process auth ID and uses the SDK's shared
      * kernel R/W pipe. Keep ShellUI patching out until transport shutdown. */
@@ -755,9 +757,19 @@ static int restore_fpkg_ready(kernel_event_flag_t event_flag, int reuse_verified
             notify("FPKG patch installation failed. FPKG is disabled.");
         else
         {
-            if((kernel_get_fw_version() & 0xffff0000U) >= 0x11600000U)
+            unsigned cycle, lane;
+            const int has_attempt = fpkg_bootstrap_get_success(&cycle, &lane);
+            if(has_attempt)
+            {
+                klog_printf("kstuff-ng: fpkg: FPKG patch installed successfully (%u/%u).\n",
+                            cycle, lane);
+                notify("FPKG patch installed successfully (%u/%u).", cycle, lane);
+            }
+            else
+            {
                 klog_printf("kstuff-ng: fpkg: FPKG patch installed successfully.\n");
-            notify("FPKG patch installed successfully.");
+                notify("FPKG patch installed successfully.");
+            }
         }
     }
     pthread_mutex_unlock(&g_fpkg_mutex);

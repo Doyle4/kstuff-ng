@@ -197,22 +197,20 @@ static int msgbuf_install(void *context,
                 goto out;
             }
         }
-        /* GET_MSGBUF targets the verified executable tail. Re-upload the
-         * worker and republish the hook on each confirmed-stock retry. */
+        /* Re-upload through lane0 on each confirmed-stock retry. */
         const int sent = a53_transport_msgbuf_far_write(
-            profile->firmware, worker_pa, blob,
-            upload_size, upload_size);
+            profile->firmware, worker_pa, blob, upload_size,
+            upload_size);
         if (sent != 0) {
-            if (sent == -2) {
-                klog_printf("kstuff-ng: fpkg: [!] GET_MSGBUF upload preflight rejected the landing\n");
-                result = cycle == 1 ? FPKG_PATCH_FAILURE :
-                                      FPKG_PATCH_REBOOT_REQUIRED;
-                goto out;
-            }
-            klog_printf("kstuff-ng: fpkg: [!] GET_MSGBUF worker upload failed; reboot before another attempt\n");
+            if (sent == -2 && cycle == 1)
+                result = FPKG_PATCH_FAILURE;
+            klog_printf("kstuff-ng: fpkg: [!] GET_MSGBUF worker upload lane0 failed: rc=%d; %s\n",
+                        sent, result == FPKG_PATCH_FAILURE ?
+                        "upload preflight failed" :
+                        "reboot before another attempt");
             goto out;
         }
-        klog_printf("kstuff-ng: fpkg: Writing GET_BACKTRACE handler: "
+        klog_printf("kstuff-ng: fpkg: Writing GET_BACKTRACE handler via lane0: "
                     "table 0x%x B, pointer 8 B, worker VA 0x%llx\n",
                     MSGBUF_NEW_TABLE_PUBLISH_SIZE,
                     (unsigned long long)profile->worker_va);
@@ -285,6 +283,7 @@ static int msgbuf_install(void *context,
         else
             klog_printf("kstuff-ng: fpkg: Worker check passed: %u/%u records, table restored\n",
                         reply.verified, count);
+        fpkg_bootstrap_record_success(cycle, executed_lane);
         result = FPKG_PATCH_SUCCESS;
         break;
     }
