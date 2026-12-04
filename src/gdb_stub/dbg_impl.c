@@ -640,20 +640,24 @@ int gdbstub_main_loop(struct trap_state* ts, ssize_t* result, int* ern)
             break;
         }
         case CMD_Q_SUPPORTED:
-            skip_to_end(o);
-            start_packet(o);
-            PKT_PUTS(o, "qXfer:features:read+"
+        {
+            static const unsigned char features[] =
+                "qXfer:features:read+"
 #ifdef __PS4__
 #if !defined(BLOB) && !defined(OBJECT_FILE)
-            ";qXfer:exec-file:read+"
+                ";qXfer:exec-file:read+"
 #endif
 #ifdef PS4LIBS
-            ";qXfer:libraries-svr4:read+"
+                ";qXfer:libraries-svr4:read+"
 #endif
 #endif
-            );
+                ;
+            skip_to_end(o);
+            start_packet(o);
+            PKT_PUTS(o, features);
             end_packet(o);
             break;
+        }
         case CMD_QXFER_TARGET_XML:
             serve_string(o, "<?xml version=\"1.0\"?>\n<!DOCTYPE target SYSTEM \"gdb-target.dtd\">\n<target>\n<architecture>i386:x86-64</architecture>\n<osabi>GNU/Linux</osabi>\n</target>\n", 149, 0);
             break;
