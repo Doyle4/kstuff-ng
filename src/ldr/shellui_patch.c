@@ -17,6 +17,7 @@
 #include <ps5/mdbg.h>
 
 #include "libkernel_getpid.h"
+#include "krw_lock.h"
 #include "utils.h"
 
 enum { PID_LOOKUP_ERROR = -2, PID_NOT_FOUND = -1 };
@@ -665,20 +666,28 @@ static bool patch_new_shellui(pid_t pid, pid_t *patched_pid,
                               struct shellui_patch_progress *progress) {
     if (pid <= 0)
         return false;
+    /* SDK kernel_get_proc and the patch helpers share the FPKG R/W pipe. */
+    kstuff_krw_lock();
+    bool ok = false;
     uint64_t proc = kernel_get_proc(pid);
     if (!proc)
-        return false;
+        goto out;
     if (progress->pid != pid || progress->proc != proc) {
         shellui_progress_reset(progress, pid, proc);
         *patched_pid = PID_NOT_FOUND;
         LOG_PRINTF("Patching shellui instance (pid %d)...\n", pid);
     }
-    if (pid == *patched_pid)
-        return true;
+    if (pid == *patched_pid) {
+        ok = true;
+        goto out;
+    }
     if (!patch_shellui(progress))
-        return false;
+        goto out;
     *patched_pid = pid;
-    return true;
+    ok = true;
+out:
+    kstuff_krw_unlock();
+    return ok;
 }
 
 static void *shellui_patch_thread(void *arg) {
