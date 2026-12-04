@@ -7,7 +7,6 @@
 #include <stdint.h>
 #include <unistd.h>
 #include <stdio.h>
-#include <fcntl.h>
 #include <sys/stat.h>
 #include <stdbool.h>
 #include <string.h>
@@ -674,46 +673,6 @@ static void relocate_shellcore_patches(struct shellcore_patch* patches, size_t n
     uint64_t start = (uint64_t)_start;
     for(size_t i = 0; i < n_patches; i++)
         patches[i].data += start - start_nonreloc;
-}
-
-uint64_t get_eh_frame_offset(const char* path)
-{
-    int fd = open(path, O_RDONLY);
-    if(!fd)
-        return 0;
-    unsigned long long shit[4];
-    if(read(fd, shit, sizeof(shit)) != sizeof(shit))
-    {
-        close(fd);
-        return 0;
-    }
-    off_t o2 = 0x20*((shit[3]&0xffff)+1);
-    lseek(fd, o2, SEEK_SET);
-    unsigned long long ehdr[8];
-    if(read(fd, ehdr, sizeof(ehdr)) != sizeof(ehdr))
-    {
-        close(fd);
-        return 0;
-    }
-    off_t phdr_offset = o2 + ehdr[4];
-    int nphdr = ehdr[7] & 0xffff;
-    unsigned long long eh_frame = 0;
-    lseek(fd, phdr_offset, SEEK_SET);
-    for(int i = 0; i < nphdr; i++)
-    {
-        unsigned long long phdr[7];
-        if(read(fd, phdr, sizeof(phdr)) != sizeof(phdr))
-        {
-            close(fd);
-            return 0;
-        }
-        unsigned long long addr = phdr[2];
-        int ptype = phdr[0] & 0xffffffff;
-        if(ptype == 0x6474e550)
-            eh_frame = addr;
-    }
-    close(fd);
-    return eh_frame;
 }
 
 bool if_exists(const char *path) {
@@ -1547,7 +1506,7 @@ static int scan_and_patch_sbl_deact_expired2(
     return 0;
 }
 
-static int patch_shellcore(const struct shellcore_patch* patches, size_t n_patches, uint64_t eh_frame_offset)
+static int patch_shellcore(const struct shellcore_patch* patches, size_t n_patches)
 {
     shellcore_patch_failure = 0;
     if(n_patches && !patches)
@@ -1564,17 +1523,16 @@ static int patch_shellcore(const struct shellcore_patch* patches, size_t n_patch
     if (remote_syscall(pid, SYS_dynlib_get_info_ex, 0, 0,
                        (uint64_t)&mod_info, 0, 0, 0))
         return -1;
-    uint64_t shellcore_base = mod_info.eh_frame_hdr_addr - eh_frame_offset;
+    if(!mod_info.segment_count)
+        return shellcore_fpkg_fail("fpkg scope: missing ShellCore text segment");
+    uint64_t shellcore_base = mod_info.segments[0].addr;
     if(install_fpkg_hook && (shellcore_base < 0x10000
     || shellcore_base >= 0x0000800000000000ull
-    || !mod_info.segment_count
-    || mod_info.segments[0].addr != shellcore_base
     || mod_info.segments[0].size < 6
     || mod_info.segments[0].size >= 0x0000800000000000ull
                                   - shellcore_base))
         return shellcore_fpkg_fail("fpkg scope: invalid ShellCore text segment");
-    uint64_t text_end = mod_info.segments[0].addr
-                      + mod_info.segments[0].size;
+    uint64_t text_end = shellcore_base + mod_info.segments[0].size;
     uint64_t cr3, dmap;
     if(get_proc_cr3(pid, &cr3, &dmap))
         return -1;
@@ -1658,7 +1616,6 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
     klog_printf("kstuff-ng: kekcall ok\n");
 
     size_t n_shellcore_patches;
-    uint64_t shellcore_eh_frame_offset = get_eh_frame_offset("/system/vsh/SceShellCore.elf");
     const struct shellcore_patch* shellcore_patches = get_shellcore_patches(&n_shellcore_patches);
     if(n_shellcore_patches && !shellcore_patches)
     {
@@ -2023,9 +1980,7 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
 
     if (shellcore_patches)
     {
-        if (patch_shellcore(shellcore_patches,
-                            n_shellcore_patches,
-                            shellcore_eh_frame_offset))
+        if (patch_shellcore(shellcore_patches, n_shellcore_patches))
         {
             notify(shellcore_patch_failure ? shellcore_patch_failure
                                            : "failed to patch shellcore");
