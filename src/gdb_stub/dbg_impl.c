@@ -999,7 +999,8 @@ out:
 void start_interrupter_thread(void)
 {
     pthread_t child;
-    pthread_create(&child, NULL, interrupter_thread, NULL);
+    if(pthread_create(&child, NULL, interrupter_thread, NULL))
+        return;
     pthread_detach(child);
 }
 
