@@ -900,42 +900,38 @@ typedef long pthread_t;
  * workers need the real libc pthread_create with its per-thread state. */
 #define pthread_create dbg_thread_create
 
+/* Raw debugger workers have TLS, unlike the signal-time kernel helpers. */
+#define DBG_IO_ERRNO (*__error())
+
 static int dbg_thread_create(long* p_tid, void* _2, void* f, void* arg)
 {
-    long x, y;
-    static char* stack;
-    static char* stack2;
-    static char* tls;
-    if(!stack)
-        stack = mmap(NULL, 65536, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
-    if(stack == MAP_FAILED)
+    long x;
+    static char* stack[2];
+    static char* tls[2];
+    unsigned slot = arg ? 1 : 0;
+    if(!stack[slot])
+        stack[slot] = mmap(NULL, 65536, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
+    if(stack[slot] == MAP_FAILED)
     {
-        stack = NULL;
+        stack[slot] = NULL;
         return -1;
     }
-    if(!stack2)
-        stack2 = mmap(NULL, 65536, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
-    if(stack2 == MAP_FAILED)
+    if(!tls[slot])
     {
-        stack2 = NULL;
-        return -1;
-    }
-    if(!tls)
-    {
-        tls = mmap(NULL, 65536, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
-        if(tls == MAP_FAILED)
+        tls[slot] = mmap(NULL, 65536, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
+        if(tls[slot] == MAP_FAILED)
         {
-            tls = NULL;
+            tls[slot] = NULL;
             return -1;
         }
-        *(uint64_t*)(tls+16) = (uint64_t)tls;
+        *(uint64_t*)(tls[slot]+16) = (uint64_t)tls[slot];
     }
     struct thr_param param = {
         .start_func = (void(*)(void*))f,
         .arg = arg,
-        .stack_base = arg ? stack2 : stack,
+        .stack_base = stack[slot],
         .stack_size = 65536,
-        .tls_base = tls, //needed so that __error() works
+        .tls_base = tls[slot], //needed so that __error() works
         .tls_size = 0,
         .child_tid = &x,
         .parent_tid = p_tid,
@@ -949,6 +945,10 @@ static int dbg_thread_create(long* p_tid, void* _2, void* f, void* arg)
 #define pthread_detach(...)
 #endif
 
+#endif
+
+#ifndef DBG_IO_ERRNO
+#define DBG_IO_ERRNO errno
 #endif
 
 #ifdef INTERRUPTER_THREAD
@@ -972,15 +972,20 @@ void* interrupter_thread(void* o)
     block_sigint();
     for(;;)
     {
-        fd_set a, b;
+        if(gdb_socket < 0 || gdb_socket >= FD_SETSIZE)
+            goto out;
+        fd_set a;
         FD_ZERO(&a);
-        FD_ZERO(&b);
         FD_SET(gdb_socket, &a);
-        if(select(gdb_socket+1, &a, &b, &b, NULL) > 0)
+        int ready = select(gdb_socket+1, &a, NULL, NULL, NULL);
+        if(ready > 0)
             break;
+        if(ready < 0 && DBG_IO_ERRNO != EINTR)
+            goto out;
     }
     if(!in_signal_handler)
         kill(getpid(), SIGINT);
+out:
 #if defined(__PS4__) && defined(PS5KEK)
     thr_exit(0);
 #endif
@@ -1303,6 +1308,8 @@ void real_dbg_enter(uint64_t* rsp)
 #endif
 #endif
     int sock = socket(AF_INET, SOCK_STREAM, 0);
+    if(sock < 0)
+        return;
     int reuse = 1;
     setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, 4);
     int brv = 1;
@@ -1324,18 +1331,39 @@ void real_dbg_enter(uint64_t* rsp)
 #endif
     }
     if(brv)
+    {
+        close(sock);
         return;
-    listen(sock, 1);
+    }
+    if(listen(sock, 1))
+    {
+        close(sock);
+        return;
+    }
     gdb_socket = accept(sock, NULL, NULL);
+    close(sock);
+    if(gdb_socket < 0)
+        return;
     int nodelay = 1;
     setsockopt(gdb_socket, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
     int p[2];
-    socketpair(AF_UNIX, SOCK_STREAM, 0, p);
+    if(socketpair(AF_UNIX, SOCK_STREAM, 0, p))
+    {
+        close(gdb_socket);
+        gdb_socket = -1;
+        return;
+    }
     pipe_r = p[0];
     pipe_w = p[1];
     unsigned char plus;
     if(read(gdb_socket, &plus, 1) != 1 || plus != '+')
+    {
+        close(pipe_r);
+        close(pipe_w);
+        close(gdb_socket);
+        pipe_r = pipe_w = gdb_socket = -1;
         return;
+    }
     struct sigaction siga = {
         .sa_sigaction = signal_handler,
         .sa_flags = SA_SIGINFO
