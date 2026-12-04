@@ -181,6 +181,8 @@ isal_aes_cbc_dec_128(const void *in, const void *iv, const void *keys, void *out
                 return ISAL_CRYPTO_ERR_NULL_IV;
         if ((len_bytes & 0xf) != 0)
                 return ISAL_CRYPTO_ERR_CIPH_LEN;
+        if (len_bytes == 0)
+                return 0;
 
         _aes_cbc_dec_128_avx((void *) in, (uint8_t *) iv, (uint8_t *) keys, out, len_bytes);
 
