@@ -264,24 +264,22 @@ static void snapshot_metrics(struct kstuff_metrics* out)
         dst[i] = __atomic_load_n(&src[i], __ATOMIC_RELAXED);
 }
 
-static void snapshot_word_log_entry(struct kstuff_word_log_entry* out, size_t idx)
+static void snapshot_word_log_entry(struct kstuff_word_log_entry* out, size_t idx,
+                                    uint64_t next_seq)
 {
-    for(;;)
+    struct kstuff_word_log_entry* entry = &shared_area.word_log.entries[idx];
+    out->seq = 0;
+    out->word = 0;
+    uint64_t seq = __atomic_load_n(&entry->seq, __ATOMIC_ACQUIRE);
+    /* A reused slot may belong to a different turn of the ring. */
+    if(!seq || seq == UINT64_MAX || seq > next_seq || next_seq - seq >= SHARED_LOG_WORD_CAP)
+        return;
+    uint64_t word = __atomic_load_n(&entry->word, __ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    if(__atomic_load_n(&entry->seq, __ATOMIC_RELAXED) == seq)
     {
-        uint64_t seq1 = __atomic_load_n(&shared_area.word_log.entries[idx].seq, __ATOMIC_ACQUIRE);
-        if(!seq1 || seq1 == UINT64_MAX)
-        {
-            out->seq = 0;
-            out->word = 0;
-            return;
-        }
-        out->word = __atomic_load_n(&shared_area.word_log.entries[idx].word, __ATOMIC_RELAXED);
-        uint64_t seq2 = __atomic_load_n(&shared_area.word_log.entries[idx].seq, __ATOMIC_ACQUIRE);
-        if(seq1 == seq2)
-        {
-            out->seq = seq2;
-            return;
-        }
+        out->seq = seq;
+        out->word = word;
     }
 }
 
@@ -289,7 +287,7 @@ static void snapshot_word_log(struct kstuff_word_log* out)
 {
     out->next_seq = __atomic_load_n(&shared_area.word_log.next_seq, __ATOMIC_ACQUIRE);
     for(size_t i = 0; i < SHARED_LOG_WORD_CAP; i++)
-        snapshot_word_log_entry(&out->entries[i], i);
+        snapshot_word_log_entry(&out->entries[i], i, out->next_seq);
 }
 
 static void snapshot_msg_log(struct kstuff_msg_log* out)
