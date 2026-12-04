@@ -21,8 +21,10 @@ void notify(const char* fmt, ...) {
 
     va_list args2;
     va_start(args2, fmt);
+    flockfile(stdout);
     vprintf(fmt, args2);
-    printf("\n");
+    putchar('\n');
+    funlockfile(stdout);
     va_end(args2);
     fflush(stdout);
 }
